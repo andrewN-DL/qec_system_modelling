@@ -86,11 +86,12 @@ class Callbacks:
         self.component_time_on = {k: 0.0 for k in component_config.keys()}
 
         self.qubit_in_times = []
-        self.latency_from_start = 0
         self.qubit_out_times = []
 
+        self.latency_from_start = 0
+        self.qubit_enter_a_times = []
+
         self.final_queue_lengths = {k: 0 for k in component_config.keys()}
-        self.total_time = 0
 
         self.component_utilisation = {k: 0.0 for k in component_config.keys()}
 
@@ -107,12 +108,13 @@ class Callbacks:
     
         self.component_utilisation = {k: v/time for k, v in self.component_time_on.items()}
     
-        self.times_in_system = [self.qubit_out_times[i] - self.qubit_in_times[i] for i in range(len(self.qubit_out_times))]
-    
-        self.mean_time_in_system = np.mean(self.times_in_system)
-    
-        # callbacks['latency_from_a'] = np.mean([callbacks['qubit_out_times'][i] - qubit_enter_a_times[i] for i in range(len(callbacks['qubit_out_times']))])
-    
+        times_in_system = [self.qubit_out_times[i] - self.qubit_in_times[i] for i in range(len(self.qubit_out_times))]
+        self.mean_time_in_system = np.mean(times_in_system)
+
+        latency_from_a = np.mean([self.qubit_out_times[i] - self.qubit_enter_a_times[i] for i in range(len(self.qubit_out_times))])
+        self.mean_latency_from_a = np.mean(latency_from_a)
+
+
         self.time_stopped = {k: v/time for k, v in self.time_stopped.items()}
         
 
@@ -146,11 +148,16 @@ class Configuration:
 
         self.components[self.first_component].increase_queue()
 
+        # Callbacks
+        self.callbacks.qubit_in_times.append(self.sim_time)
+
         if self.components[self.first_component].is_available():
             processing_time = self.components[self.first_component].process_next_qubit()
             self.finish_times[self.first_component] = self.sim_time + processing_time
 
             # Callbacks
+            self.callbacks.qubit_enter_a_times.append(self.sim_time)
+
             if self.sim_time + processing_time < self.max_time:
                 self.callbacks.component_time_on[self.first_component] += processing_time
             else:
@@ -192,9 +199,10 @@ class Configuration:
         queues = np.array([self.components[c].get_queue_fullness() for c in self.connections[component]['next']])
 
         # If all full set this component to be blocked. Otherwise add to queue. If queue empty, start next component
+        # Final component cant be blocked, nothing to start
         if len(self.connections[component]['next']) == 0:
-            # Final component cant be blocked, nothing to start
-            pass
+            self.callbacks.qubit_out_times.append(self.sim_time)
+            
         # If there is a queue available
         elif min(queues) < 1.0:
             # Add to queue of smallest portion filled
@@ -232,6 +240,9 @@ class Configuration:
                 self.callbacks.component_time_on[component] += processing_time
             else:
                 self.callbacks.component_time_on[component] += (self.max_time - self.sim_time + processing_time)
+
+            if len(self.connections[component]['previous']) == 0:
+                self.callbacks.qubit_enter_a_times.append(self.sim_time)
         # Empty, can not be the next event
         else:
             self.finish_times[component] = float('inf')
@@ -257,6 +268,15 @@ class Configuration:
                 self.finish_processing_qubit(next_event)
 
         self.callbacks.process_results(self.max_time, self.components)
+
+        results = {
+            'component_utilisation': self.callbacks.component_utilisation,
+            'decoding_rate': self.callbacks.decoding_rate,
+            'mean_time_in_system': self.callbacks.mean_time_in_system,
+            'mean_latency_from_a': self.callbacks.mean_latency_from_a,
+        }
+
+        return results
 
 
 
