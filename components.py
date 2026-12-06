@@ -123,7 +123,6 @@ class Callbacks:
         self.time_stopped = {k: v/time for k, v in self.time_stopped.items()}
         
 
-
 class Configuration:
 
     def __init__(
@@ -157,16 +156,8 @@ class Configuration:
         self.callbacks.qubit_in_times.append(self.sim_time)
 
         if self.components[self.first_component].is_available():
-            processing_time = self.components[self.first_component].process_next_qubit()
-            self.finish_times[self.first_component] = self.sim_time + processing_time
+            self._start(self.first_component)
 
-            # Callbacks
-            self.callbacks.qubit_enter_a_times.append(self.sim_time)
-
-            if self.sim_time + processing_time < self.max_time:
-                self.callbacks.component_time_on[self.first_component] += processing_time
-            else:
-                self.callbacks.component_time_on[self.first_component] += (self.max_time - self.sim_time + processing_time)
 
     def _start(self, component):
         comp = self.components[component]
@@ -180,7 +171,7 @@ class Configuration:
             self.callbacks.qubit_enter_a_times.append(self.sim_time)
 
 
-    def unblock_previous(self, component):
+    def _unblock_previous(self, component):
         previous_components = self.connections[component]['previous']
         blocked_components = []
 
@@ -194,16 +185,9 @@ class Configuration:
 
             # Start processing new qubit
             if  self.components[component_to_unblock].queue > 0:
-                processing_time = self.components[component_to_unblock].process_next_qubit()
-                self.finish_times[component_to_unblock] = self.sim_time + processing_time
+                self._start(component_to_unblock)
 
-                # Callbacks
-                if self.sim_time + processing_time < self.max_time:
-                    self.callbacks.component_time_on[component_to_unblock] += processing_time
-                else:
-                    self.callbacks.component_time_on[component_to_unblock] += (self.max_time - self.sim_time + processing_time)
-
-            self.unblock_previous(component_to_unblock)
+            self._unblock_previous(component_to_unblock)
 
 
     def finish_processing_qubit(self, component):
@@ -229,33 +213,16 @@ class Configuration:
             
             # Start next if available
             if queue_added_to_component.is_available():
-                processing_time = queue_added_to_component.process_next_qubit()
-                self.finish_times[queue_added_to] = self.sim_time + processing_time
-
-                 # Callbacks
-                if self.sim_time + processing_time < self.max_time:
-                    self.callbacks.component_time_on[queue_added_to] += processing_time
-                else:
-                    self.callbacks.component_time_on[queue_added_to] += (self.max_time - self.sim_time + processing_time)
+                self._start(queue_added_to)
                 
         # Else block this component and wait for another downstream event to unblock it    
         else:
             self.components[component].blocked = True
             self.finish_times[component] = float('inf')
 
-        #         # Start previous if blocked
-        # if not self.components[component].blocked:
-        #     self.unblock_previous(component)
-
         # Process new qubit in queue
         if self.components[component].is_available() and self.components[component].queue > 0:
-            processing_time = self.components[component].process_next_qubit()
-            self.finish_times[component] = self.sim_time + processing_time
-
-            if self.sim_time + processing_time < self.max_time:
-                self.callbacks.component_time_on[component] += processing_time
-            else:
-                self.callbacks.component_time_on[component] += (self.max_time - self.sim_time + processing_time)
+            self._start(component)
 
             if len(self.connections[component]['previous']) == 0:
                 self.callbacks.qubit_enter_a_times.append(self.sim_time)
@@ -265,7 +232,7 @@ class Configuration:
                 
         # Start previous if blocked
         if not self.components[component].blocked:
-            self.unblock_previous(component)
+            self._unblock_previous(component)
 
         # Callbacks 
         self.callbacks.queue_lengths[component].append(self.components[component].queue)
@@ -299,8 +266,6 @@ class Configuration:
             'mean_latency_from_a': self.callbacks.mean_latency_from_a,
             'average_queue_lengths': self.callbacks.average_queue_lengths,
         }
-
-        # print(len(self.callbacks.qubit_in_times), len(self.callbacks.qubit_out_times) + sum([c.queue for c in self.components.values()]))
 
         return results
 
