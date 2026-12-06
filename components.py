@@ -35,7 +35,7 @@ class Component:
     def sample_distribution(self):
         return self.get_distribution(self.distribution, self.a, self.b)
 
-
+    # TODO: Avoid using normal as it can lead to negative processing times
     def get_distribution(self, distribution, a, b):
         if distribution == 'uniform':
             return np.random.uniform(a, b)
@@ -54,6 +54,8 @@ class Component:
     def increase_queue(self):
         if self.queue < self.max_queue_length:
             self.queue += 1
+        # else:
+        #     raise IndexError('Tried to add to a full queue. Qubit dropped')
 
     def decrease_queue(self):
         if self.queue > 0:
@@ -85,6 +87,8 @@ class Callbacks:
 
         self.component_time_on = {k: 0.0 for k in component_config.keys()}
 
+        self.queue_lengths = {k: [] for k in component_config.keys()}
+
         self.qubit_in_times = []
         self.qubit_out_times = []
 
@@ -114,6 +118,7 @@ class Callbacks:
         latency_from_a = np.mean([self.qubit_out_times[i] - self.qubit_enter_a_times[i] for i in range(len(self.qubit_out_times))])
         self.mean_latency_from_a = np.mean(latency_from_a)
 
+        self.average_queue_lengths = {k: np.mean(v) for k, v in self.queue_lengths.items()}
 
         self.time_stopped = {k: v/time for k, v in self.time_stopped.items()}
         
@@ -162,6 +167,17 @@ class Configuration:
                 self.callbacks.component_time_on[self.first_component] += processing_time
             else:
                 self.callbacks.component_time_on[self.first_component] += (self.max_time - self.sim_time + processing_time)
+
+    def _start(self, component):
+        comp = self.components[component]
+        processing_time = comp.process_next_qubit()
+        self.finish_times[component] = self.sim_time + processing_time
+
+        # only count busy time up to max_time
+        self.callbacks.component_time_on[component] += min(processing_time, self.max_time - self.sim_time)
+
+        if component == self.first_component:
+            self.callbacks.qubit_enter_a_times.append(self.sim_time)
 
 
     def unblock_previous(self, component):
@@ -226,10 +242,10 @@ class Configuration:
         else:
             self.components[component].blocked = True
             self.finish_times[component] = float('inf')
-        
-        # Start previous if blocked
-        if not self.components[component].blocked:
-            self.unblock_previous(component)
+
+        #         # Start previous if blocked
+        # if not self.components[component].blocked:
+        #     self.unblock_previous(component)
 
         # Process new qubit in queue
         if self.components[component].is_available() and self.components[component].queue > 0:
@@ -246,6 +262,13 @@ class Configuration:
         # Empty, can not be the next event
         else:
             self.finish_times[component] = float('inf')
+                
+        # Start previous if blocked
+        if not self.components[component].blocked:
+            self.unblock_previous(component)
+
+        # Callbacks 
+        self.callbacks.queue_lengths[component].append(self.components[component].queue)
 
 
     def run(self):
@@ -274,7 +297,10 @@ class Configuration:
             'decoding_rate': self.callbacks.decoding_rate,
             'mean_time_in_system': self.callbacks.mean_time_in_system,
             'mean_latency_from_a': self.callbacks.mean_latency_from_a,
+            'average_queue_lengths': self.callbacks.average_queue_lengths,
         }
+
+        # print(len(self.callbacks.qubit_in_times), len(self.callbacks.qubit_out_times) + sum([c.queue for c in self.components.values()]))
 
         return results
 
