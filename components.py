@@ -1,11 +1,11 @@
 import numpy as np
 
 class Source:
-    def __init__(self, lam):
-        self.lam = lam
+    def __init__(self, tau):
+        self.tau = tau
 
     def next_arrival(self):
-        return np.random.exponential(scale=self.lam)
+        return np.random.exponential(scale=self.tau)
 
 
 class Component:
@@ -50,12 +50,13 @@ class Component:
 
     def is_available(self):
         return not self.busy and not self.blocked
-    
+
     def increase_queue(self):
         if self.queue < self.max_queue_length:
             self.queue += 1
-        # else:
-        #     raise IndexError('Tried to add to a full queue. Qubit dropped')
+            return True
+
+        return False
 
     def decrease_queue(self):
         if self.queue > 0:
@@ -115,6 +116,8 @@ class Callbacks:
         times_in_system = [self.qubit_out_times[i] - self.qubit_in_times[i] for i in range(len(self.qubit_out_times))]
         self.mean_time_in_system = np.mean(times_in_system)
 
+        # print(len(self.qubit_enter_a_times), len(self.qubit_out_times))
+
         latency_from_a = np.mean([self.qubit_out_times[i] - self.qubit_enter_a_times[i] for i in range(len(self.qubit_out_times))])
         self.mean_latency_from_a = np.mean(latency_from_a)
 
@@ -128,38 +131,48 @@ class Configuration:
     def __init__(
             self,
             max_time,
-            mean_arrival_time,
             component_config,
             connections,
+            sources,
         ):
 
         self.component_config = component_config
         self.connections = connections
         self.max_time = max_time
 
-        self.source = Source(mean_arrival_time)
-
         self.components = {k: Component(v) for k, v in component_config.items()}
         self.finish_times = {k: float('inf') for k in component_config.keys()}
-        self.finish_times['source'] = self.source.next_arrival()
 
-        self.first_component = self.connections['source']['next'][0]
+        self.sources = {}
+        self.entry_components = []
+        for k, v in sources.items():
+            self.sources[k] = Source(v['mean_arrival_time'])
+            self.finish_times[k] = self.sources[k].next_arrival()
+
+            self.entry_components.append(self.connections[k]['next'][0])
 
         self.sim_time = 0
 
-    def enter_source(self):
-        self.finish_times['source'] = self.sim_time + self.source.next_arrival()
+    def enter_source(self, source):
+        '''
+        Event: Qubit arrives in the system
+        '''
+        self.finish_times[source] = self.sim_time + self.sources[source].next_arrival()
 
-        self.components[self.first_component].increase_queue()
+        entry_component = self.connections[source]['next'][0]
+        self.components[entry_component].increase_queue()
 
         # Callbacks
         self.callbacks.qubit_in_times.append(self.sim_time)
 
-        if self.components[self.first_component].is_available():
-            self._start(self.first_component)
+        if self.components[entry_component].is_available():
+            self._start(entry_component)
 
 
     def _start(self, component):
+        '''
+        Component strarts processing a qubit
+        '''
         comp = self.components[component]
         processing_time = comp.process_next_qubit()
         self.finish_times[component] = self.sim_time + processing_time
@@ -167,11 +180,15 @@ class Configuration:
         # only count busy time up to max_time
         self.callbacks.component_time_on[component] += min(processing_time, self.max_time - self.sim_time)
 
-        if component == self.first_component:
+        # Callbacks
+        if component in self.entry_components:
             self.callbacks.qubit_enter_a_times.append(self.sim_time)
 
 
     def _unblock_previous(self, component):
+        '''
+        Recursive function that unblocks an upstream component. This can cause another component further upstream to become unblocked
+        '''
         previous_components = self.connections[component]['previous']
         blocked_components = []
 
@@ -180,8 +197,10 @@ class Configuration:
         if len(blocked_components) > 0:
             component_to_unblock = np.random.choice(blocked_components)
 
-            self.components[component].increase_queue()
-            self.components[component_to_unblock].blocked = False
+            success = self.components[component].increase_queue()
+
+            if success:
+                self.components[component_to_unblock].blocked = False
 
             # Start processing new qubit
             if  self.components[component_to_unblock].queue > 0:
@@ -191,6 +210,9 @@ class Configuration:
 
 
     def finish_processing_qubit(self, component):
+        '''
+        Event: Component finished processing a qubit
+        '''
 
         self.components[component].busy = False
 
@@ -224,9 +246,7 @@ class Configuration:
         if self.components[component].is_available() and self.components[component].queue > 0:
             self._start(component)
 
-            if len(self.connections[component]['previous']) == 0:
-                self.callbacks.qubit_enter_a_times.append(self.sim_time)
-        # Empty, can not be the next event
+        # Empty/blocked, can not be the next event
         else:
             self.finish_times[component] = float('inf')
                 
@@ -239,24 +259,30 @@ class Configuration:
 
 
     def run(self):
+        '''
+        Run the simulation
+        '''
         self.callbacks = Callbacks(self.component_config)
 
         while self.sim_time < self.max_time:
 
-            # next_event = min(self.finish_times, key=self.finish_times.get)
+            # Find next event
             next_event, event_time = min(self.finish_times.items(), key=lambda kv: kv[1])
 
+            # Stop if next event is after max sim runtime
             if event_time > self.max_time:
                 break
 
             self.sim_time = event_time
 
-            if next_event == 'source':
-                self.enter_source()
+            # Start next event
+            if next_event in self.sources:
+                self.enter_source(next_event)
 
             else:
                 self.finish_processing_qubit(next_event)
 
+        # Aggregate statistics
         self.callbacks.process_results(self.max_time, self.components)
 
         results = {
@@ -270,41 +296,45 @@ class Configuration:
         return results
 
 
-
+# Testing for single run
 if __name__=='__main__':
 
     # component_config = {
-    #     'A': {'max_queue_length': 100000000, 'distribution': 'uniform', 'a': 1.5, 'b': 2.2},
-    #     'B': {'max_queue_length': 25, 'distribution': 'lognormal', 'a': 0.5, 'b': 0.5},
-    #     'C': {'max_queue_length': 100, 'distribution': 'constant', 'a': 1.0}
+    #     'A': {'max_queue_length': 100000000, 'distribution': 'uniform', 'a': 1, 'b': 2},
+    #     'B': {'max_queue_length': 100, 'distribution': 'lognormal', 'a': 0.5, 'b': 0.5},
+    #     'C': {'max_queue_length': 100, 'distribution': 'constant', 'a': 1.8}
     # }
 
     # connections = {
-    #     'source': {'next': ['A']},
+    #     'source_1': {'next': ['A']},
     #     'A': {'next': ['B'], 'previous': []},
     #     'B': {'next': ['C'], 'previous': ['A']},
     #     'C': {'next': [], 'previous': ['B']},
     # }
 
     component_config = {
-            'A': {'max_queue_length': 100000000, 'distribution': 'uniform', 'a': 1.5, 'b': 2.2},
-            'B1': {'max_queue_length': 25, 'distribution': 'lognormal', 'a': 0.5, 'b': 0.5},
-            'B2': {'max_queue_length': 25, 'distribution': 'lognormal', 'a': 0.5, 'b': 0.5},
-            'C': {'max_queue_length': 100, 'distribution': 'constant', 'a': 1.0}
+            'A': {'max_queue_length': 100000000, 'distribution': 'uniform', 'a': 1, 'b': 2},
+            'B1': {'max_queue_length': 100, 'distribution': 'lognormal', 'a': 0.5, 'b': 0.5},
+            'B2': {'max_queue_length': 100, 'distribution': 'lognormal', 'a': 0.5, 'b': 0.5},
+            'C': {'max_queue_length': 100, 'distribution': 'constant', 'a': 1.8}
         }
     
     connections = {
-        'source': {'next': ['A']},
+        'source_1': {'next': ['A']},
         'A': {'next': ['B1', 'B2'], 'previous': []},
         'B1': {'next': ['C'], 'previous': ['A']},
         'B2': {'next': ['C'], 'previous': ['A']},
         'C': {'next': [], 'previous': ['B1', 'B2']},
     }
 
+    source = {
+        'source_1': {'mean_arrival_time': 2}
+    }
+
     con = Configuration(
         max_time=10000,
-        mean_arrival_time=10,
         component_config=component_config,
         connections=connections,
+        sources=source
     )
     con.run()

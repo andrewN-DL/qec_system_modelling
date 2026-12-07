@@ -92,7 +92,7 @@ The component count includes messages currently held or being processed at each 
 
 ## Results and Analysis
 
-For the analysis we focus on two systems. One linear system and one parallel system
+For the analysis we focus on a set of systems. A linear system, a parallel system, and a system with multiple sources
 
 ### 1. Queue dynamics and blocking
 
@@ -191,3 +191,9 @@ Stage B is the primary bottleneck in the pipeline. Its mean service time limits 
 When the mean inter-arrival time is too small, the system becomes overloaded: the A queue grows, latency increases, and Stage B remains close to full utilisation. Around $\tau = 2.0$ – $2.2\,\mu s$, the system approaches the transition to stable operation. At larger values of $\tai$, queueing delays and utilisation decrease, and throughput becomes limited by the arrival rate.
 
 These results illustrate the trade-off between throughput, latency, and utilisation, and show how simulation can identify bottlenecks and estimate the maximum sustainable input rate of a multistage processing system.
+
+## Future Work
+- Track individual qubits. Allows us get more accurate latency tracking when different branches have different processing distributions
+- Implement multi-stage parallel processing. Same qubit must complete both stages before moving onto next one
+- Investigate effect of distribution varience
+- INtroduce feedback loops (for failed processing)
