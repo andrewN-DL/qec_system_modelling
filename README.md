@@ -188,7 +188,7 @@ The system is underloaded. Queues are generally short, and components frequently
 
 Stage B is the primary bottleneck in the pipeline. Its mean service time limits the maximum sustainable throughput to approximately $0.47$ messages per microsecond, in agreement with the analytic bound.
 
-When the mean inter-arrival time is too small, the system becomes overloaded: the A queue grows, latency increases, and Stage B remains close to full utilisation. Around $\tau = 2.0$ – $2.2\,\mu s$, the system approaches the transition to stable operation. At larger values of $\tai$, queueing delays and utilisation decrease, and throughput becomes limited by the arrival rate.
+When the mean inter-arrival time is too small, the system becomes overloaded: the A queue grows, latency increases, and Stage B remains close to full utilisation. Around $\tau = 2.0$ – $2.2\,\mu s$, the system approaches the transition to stable operation. At larger values of $\tau$, queueing delays and utilisation decrease, and throughput becomes limited by the arrival rate.
 
 These results illustrate the trade-off between throughput, latency, and utilisation, and show how simulation can identify bottlenecks and estimate the maximum sustainable input rate of a multistage processing system.
 
