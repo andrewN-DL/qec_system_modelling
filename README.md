@@ -50,7 +50,7 @@ If a downstream queue reaches capacity, the upstream component becomes blocked a
 
 The simulation records, for each run:
 
-- Queue lengths over time.
+<!-- - Queue lengths over time. -->
 - Component processing time and utilisation.
 - Component blocking time.
 - Message arrival and output times.
@@ -62,8 +62,8 @@ Multiple runs are performed for each value of $\tau$ and the results are average
 
 ## Assumptions
 
-1. **Queue dynamics:** All queues are FIFO. If a processed qubit can move into one of many queues, it picks the queue that has least full (relative to the length of that queue). When there is a tie, a random queue is selected
-2. **Component unblocking:** When a downstream queue is ful it can cause simultaneous blocking of two or more parallel components. When the downstream queue frees up, the system randomally chooses which updtream device is unblocked.
+1. **Queue dynamics:** All queues are First In First Out (FIFO). If a processed qubit can move into one of many queues, it picks the queue that has least full (relative to the length of that queue). When there is a tie, a random queue is selected
+2. **Component unblocking:** When a downstream queue is full it can cause simultaneous blocking of two or more parallel components. When the downstream queue frees up, the system randomally chooses which updtream device is unblocked.
 3. **Unordered queues:** Only queue lengths are tracked. FIFO ordering is not explicitly modelled because the analysis focuses on aggregate performance.
 4. **Initially empty system:** All queues and components start empty, which introduces an initial transient that may affect measured performance.
 5. **Zero transfer time:** Travel time between components is negligible.
@@ -85,20 +85,51 @@ The component count includes messages currently held or being processed at each 
 
 **Limiting behaviour.** For sufficiently large $\tau$, arrivals are infrequent and the system is input-limited, so throughput should approach $1/\tau$. At higher arrival rates, throughput is limited by the processing capacity of the system.
 
-**Analytic check.** The mean service time of lognormal distributions is $\exp(\mu + \sigma^2/2) \approx 2.117\,\mu s$, giving a maximum throughput of approximately $0.472$ messages per microsecond. The other stages are faster (Stage A: $1/1.85 \approx 0.54$; Stage C: $1/1.5 \approx 0.67$), so B is the predicted bottleneck. This matches the simulated plateau of approximately $0.47$ and predicts the transition to input-limited operation at $\lambda \approx 2.12\,\mu s$, consistent with the observed range of $2.0$ – $2.2\,\mu s$.
-
 **Analytic check.** We can do some basic initial analysis by checking average processing times for each component. For lognormal distributions parameterised by $\mu, \sigma$, the average is  $\exp(\mu + \sigma^2/2)$. For normal distributions it is $\mu$ and for exponentials parameterised by $\tau$ as above, mean arrival time is naturally $\tau$. When components are in parallel this creates an effective processing time that is greater than the time of the individual components. For components with average processing times $\mu _1, \mu _2$, the effective average processing time $\mu _t$ is given by $\mu _t = \mu _1 + \mu _2$
  
 
-## Results and Analysis
+# Results and Analysis
 
 For the analysis we focus on a set of systems. A linear system, a parallel system, and a system with multiple sources
 
+| Configuration | Max Arrival Rate ($\mu s$) | Max Throughput |Decoding Rate ($\mu ^{-1}s$)
+|---|---|---|---|
+| Linear |2.0 - 2.3 | | |
+| Parallel | 1.5 - 1.8 | | |
+| Multiple Source | 4.1 - 4.5 |  | |
+ 
+
+## Linear
+
+![Linear Config](figs/linear/linear_config.png)
+![Average queue lengths](figs/linear/avg_queue_lengths.png)
+![Throughput](figs/linear/decoding_rate.png)
+![Total latency](figs/linear/latency.png)
+![Latency measured from entry into Stage A](figs/linear/latency_from_a.png)
+![Component utilisation](figs/linear/component_utilisation.png)
+
+## Parallel
+
+![Parallel Config](figs/parallel/parallel_config.png)
+![Average queue lengths](figs/parallel/avg_queue_lengths.png)
+![Throughput](figs/parallel/decoding_rate.png)
+![Total latency](figs/parallel/latency.png)
+![Latency measured from entry into Stage A](figs/parallel/latency_from_a.png)
+![Component utilisation](figs/parallel/component_utilisation.png)
+
+## Multiple Source
+
+![Multi Source Config](figs/multiple_source/multiple_source_config.png)
+![Average queue lengths](figs/multiple_source/avg_queue_lengths.png)
+![Throughput](figs/multiple_source/decoding_rate.png)
+![Total latency](figs/multiple_source/latency.png)
+![Latency measured from entry into Stage A](figs/multiple_source/latency_from_a.png)
+![Component utilisation](figs/multiple_source/component_utilisation.png)
+
 ### 1. Queue dynamics and blocking
 
-![Average queue lengths](plots/average_queue_lengths.png)
+![Average queue lengths](figs/linear/avg_queue_lengths.png)
 
-![Component stopped times](plots/components_stopped_times.png)
 
 For small values of $\tau$, the system receives messages faster than it can process them. Stage B is the primary bottleneck: its queue remains close to capacity, frequently blocking Stage A and causing messages to accumulate in the A queue.
 
@@ -110,7 +141,7 @@ For larger values of $\tau$, the system becomes increasingly underutilised. Queu
 
 ### 2. Throughput
 
-![Throughput](plots/decoding_rate.png)
+![Throughput](figs/linear/decoding_rate.png)
 
 The maximum observed throughput is approximately
 
@@ -134,9 +165,9 @@ In this regime, throughput is determined by how frequently messages arrive rathe
 
 ### 3. Latency
 
-![Total latency](plots/total_latency.png)
+![Total latency](figs/linear/latency.png)
 
-![Latency measured from entry into Stage A](plots/latency_entering_a.png)
+![Latency measured from entry into Stage A](figs/linear/latency_from_a.png)
 
 Latency is the elapsed time between a message entering the system and its output being produced by Stage C.
 
@@ -150,7 +181,7 @@ Latency measured from entry into Stage A excludes the time spent waiting in the 
 
 ### 4. Component utilisation
 
-![Component utilisation](plots/component_utilisation.png)
+![Component utilisation](figs/linear/component_utilisation.png)
 
 Component utilisation is the proportion of simulated time that a component spends processing messages.
 
